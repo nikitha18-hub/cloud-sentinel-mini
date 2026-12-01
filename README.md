@@ -12,10 +12,12 @@ CloudSentinel Mini is an educational cloud security configuration scanner. It ev
 ## API
 
 - `GET /api/sample` returns the simulated example configuration.
-- `POST /api/scan` accepts a JSON object containing all five boolean settings and returns the score, counts, and five check results.
+- `POST /api/scan` accepts a JSON object containing any of the five boolean settings and returns the score, counts, and five check results. Omitted settings are marked `NOT CHECKED`; each costs 20 demo-score points so unknown settings are not treated as secure. Supplied values must be booleans, and unknown keys are rejected.
 - `POST /api/report` accepts `{"results": [...]}`, saves a CSV under `reports/`, and downloads it.
 
-The required configuration keys are `public_storage_access`, `encryption_enabled`, `logging_enabled`, `unrestricted_ssh`, and `excessive_iam_admin`.
+The recognized configuration keys are `public_storage_access`, `encryption_enabled`, `logging_enabled`, `unrestricted_ssh`, and `excessive_iam_admin`.
+
+The demo score starts at 100, subtracts 20 points for each high-risk or unchecked result and 10 points for each medium-risk result, and is clamped between 0 and 100. It is an educational indicator, not an official security rating.
 
 ## Run tests
 

@@ -68,17 +68,62 @@ function validateEditor(showAlert = false) {
   } catch {
     setValidation("Invalid JSON syntax", "is-invalid");
     clearMissingNotice();
-    if (showAlert) showError("This JSON is not valid yet. Check the commas, quotes, and braces.");
+    if (showAlert) {
+      showError("This JSON is not valid yet. Check the commas, quotes, and braces.");
+    } else {
+      clearError();
+    }
     return null;
   }
 
-  const source =
-    parsedConfig !== null && typeof parsedConfig === "object" && !Array.isArray(parsedConfig)
-      ? parsedConfig
-      : {};
-  const missing = CONFIG_KEYS.filter((key) => typeof source[key] !== "boolean");
+  if (parsedConfig === null || typeof parsedConfig !== "object" || Array.isArray(parsedConfig)) {
+    setValidation("Expected a JSON object", "is-invalid");
+    clearMissingNotice();
+    if (showAlert) {
+      showError("Enter a JSON object containing the scanner settings.");
+    } else {
+      clearError();
+    }
+    return null;
+  }
+
+  const extraKeys = Object.keys(parsedConfig).filter((key) => !CONFIG_KEYS.includes(key));
+  if (extraKeys.length) {
+    setValidation("Unexpected setting", "is-invalid");
+    clearMissingNotice();
+    if (showAlert) {
+      const label = extraKeys.length === 1 ? "setting" : "settings";
+      showError(`Remove unsupported ${label}: ${extraKeys.join(", ")}.`);
+    } else {
+      clearError();
+    }
+    return null;
+  }
+
+  const invalidKeys = CONFIG_KEYS.filter(
+    (key) =>
+      Object.prototype.hasOwnProperty.call(parsedConfig, key) &&
+      typeof parsedConfig[key] !== "boolean",
+  );
+  if (invalidKeys.length) {
+    setValidation("Use true or false", "is-invalid");
+    clearMissingNotice();
+    if (showAlert) {
+      showError(`Use true or false for: ${invalidKeys.join(", ")}.`);
+    } else {
+      clearError();
+    }
+    return null;
+  }
+
+  const missing = CONFIG_KEYS.filter(
+    (key) => !Object.prototype.hasOwnProperty.call(parsedConfig, key),
+  );
   knownConfig = Object.fromEntries(
-    CONFIG_KEYS.filter((key) => typeof source[key] === "boolean").map((key) => [key, source[key]]),
+    CONFIG_KEYS.filter((key) => typeof parsedConfig[key] === "boolean").map((key) => [
+      key,
+      parsedConfig[key],
+    ]),
   );
 
   if (missing.length) {
@@ -399,34 +444,6 @@ function renderResults(data) {
   resultsDashboard.scrollIntoView({ behavior: "smooth", block: "start" });
 }
 
-function completeConfig(config) {
-  return Object.fromEntries(
-    CONFIG_KEYS.map((key) => [
-      key,
-      typeof config[key] === "boolean" ? config[key] : SAFE_DEFAULTS[key],
-    ]),
-  );
-}
-
-function markMissingChecks(data, config) {
-  const missingKeys = new Set(
-    CONFIG_KEYS.filter((key) => typeof config[key] !== "boolean"),
-  );
-  data.results = data.results.map((result) => {
-    const key = CONFIG_KEYS.find((candidate) => result.check_name === CHECK_NAMES[candidate]);
-    if (!missingKeys.has(key)) return result;
-    return {
-      ...result,
-      status: "NOT CHECKED",
-      recommendation: "Provide a boolean value to evaluate this setting.",
-    };
-  });
-  data.risks = data.results.filter((result) => result.status === "RISK DETECTED").length;
-  data.secure = data.results.filter((result) => result.status === "SECURE").length;
-  data.not_checked = data.results.filter((result) => result.status === "NOT CHECKED").length;
-  return data;
-}
-
 function sleep(milliseconds) {
   return new Promise((resolve) => window.setTimeout(resolve, milliseconds));
 }
@@ -485,7 +502,7 @@ async function runScan() {
       fetch("/api/scan", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(completeConfig(config)),
+        body: JSON.stringify(config),
       }),
       runSequence(config),
     ]);
@@ -499,7 +516,6 @@ async function runScan() {
       );
     }
 
-    markMissingChecks(data, config);
     latestResults = data.results;
     scanSequence.classList.remove("is-active");
     scanSequence.hidden = true;

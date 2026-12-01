@@ -6,7 +6,7 @@ from pathlib import Path
 import pandas as pd
 from flask import Flask, jsonify, render_template, request, send_file
 
-from scanner import calculate_score, run_scan, validate_config
+from scanner import calculate_score, run_scan
 
 
 ROOT_DIR = Path(__file__).resolve().parent
@@ -14,6 +14,14 @@ REPORTS_DIR = ROOT_DIR / "reports"
 RESULT_FIELDS = ("check_name", "status", "risk_level", "recommendation")
 VALID_STATUSES = {"SECURE", "RISK DETECTED", "NOT CHECKED"}
 VALID_RISK_LEVELS = {"HIGH", "MEDIUM"}
+
+
+def safe_csv_value(value):
+    """Prevent spreadsheet applications from evaluating untrusted formulas."""
+    if value.lstrip(" \t\r\n")[:1] in {"=", "+", "-", "@"}:
+        return f"'{value}"
+    return value
+
 
 app = Flask(
     __name__,
@@ -42,11 +50,10 @@ def scan():
 
     config = request.get_json(silent=True)
     try:
-        validate_config(config)
+        results = run_scan(config, allow_missing=True)
     except ValueError as error:
         return jsonify({"error": str(error)}), 400
 
-    results = run_scan(config)
     return jsonify(
         {
             "score": calculate_score(results),
@@ -81,9 +88,13 @@ def report():
     REPORTS_DIR.mkdir(parents=True, exist_ok=True)
     timestamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
     report_path = REPORTS_DIR / f"cloud_sentinel_report_{timestamp}_{uuid.uuid4().hex[:8]}.csv"
-    pd.DataFrame(results, columns=RESULT_FIELDS).to_csv(report_path, index=False)
+    safe_results = [
+        {field: safe_csv_value(result[field]) for field in RESULT_FIELDS}
+        for result in results
+    ]
+    pd.DataFrame(safe_results, columns=RESULT_FIELDS).to_csv(report_path, index=False)
     return send_file(report_path, as_attachment=True, download_name=report_path.name, mimetype="text/csv")
 
 
 if __name__ == "__main__":
-    app.run(debug=True)
+    app.run(host="127.0.0.1", debug=False)
